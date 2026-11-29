@@ -2,6 +2,10 @@
 
 **Status:** Alpha release, product 0.2.0 / Release tag v0.2.0. Assets are publicly downloadable.
 
+**App notarization refresh — 2026-11-29:** The App remains 0.2.0 with unchanged application code and resources. Its three executables have Developer ID signatures, and its Apple notarization ticket is stapled. Download the ZIP, checksum and manifest together again; their digests have changed. Use `--replace-app` to back up and replace an existing installation. CLI 0.2.2 is unchanged. Bundled build-time metadata and notes remain the original 0.2.0 provenance; the external `notarization-manifest.json` records the refreshed distribution.
+
+**App 公证更新（2026-11-29）：** App 仍为 0.2.0，功能代码与资源保持原样。三个可执行文件已使用 Developer ID 签名，Apple 公证票据已附加。请重新下载同一版本的 ZIP、校验文件和清单。替换旧 App 时加 `--replace-app`，安装器会先备份。CLI 0.2.2 保持原样。
+
 ## Changes in 0.2.0
 
 - Auto OCR runs a real built-in text probe, choosing RapidOCR, then macOS Vision, then an already-prepared local Ollama vision model. A probe must return nonempty text; actual material may legitimately contain no text. Error/timeout/per-frame failure triggers bounded fallback while preserving successful frames and backend provenance.
@@ -69,7 +73,7 @@ For uninstall, quit tasks, move the installed App and its selected runtime to a 
 
 ## Known limitations
 
-- **Not notarized.** This build uses local ad-hoc signing, without Developer ID distribution or Apple notarization. **Downloaded copies may be blocked by macOS Gatekeeper; clean-download Gatekeeper acceptance has not been validated.**
+- **Signed and notarized App.** The refreshed 0.2.0 App is Developer ID signed with hardened runtime and secure timestamps. Apple accepted notarization, the ticket is stapled, and strict signature and Gatekeeper checks pass after extraction. The standalone CLI 0.2.2 release is separate.
 - **Models are separate.** large-v3 must be explicitly prepared; when not ready, the tool states the approximate ~3.1 GB cost and does not silently download. Optional PANNs checkpoints and its class-label file are BYO and have independent licenses; missing semantic weights remain `not_run` while successful physical audio analysis stays `complete`.
 - **Local files only.** Supported pipeline input formats are MP4, MOV and MKV. Obtaining a video from a link belongs to the user or their Agent.
 - OCR uses original-media sampling up to 1920px wide; recognition errors and missing fast-changing subtitles remain possible.

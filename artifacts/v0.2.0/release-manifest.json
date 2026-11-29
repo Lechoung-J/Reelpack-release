@@ -10,9 +10,14 @@
   "assets": {
     "arm64": {
       "filename": "Reelpack-0.2.0-arm64.zip",
-      "sha256": "ee371320f591783d50bb153ff8dabe80e6980f39ef4e3df337f14122c9eb2edf",
-      "size": 2965172,
+      "sha256": "ed554b1ace55b99c4633e7af305db29abcd8c73698fd3478bfa24e65a66bd3a4",
+      "size": 2979832,
       "url": "https://github.com/Lechoung-J/Reelpack-release/releases/download/v0.2.0/Reelpack-0.2.0-arm64.zip"
     }
-  }
+  },
+  "signing": "Developer ID Application",
+  "notarized": true,
+  "notarization_status": "Accepted",
+  "ticket_stapled": true,
+  "distribution_updated_at": "2026-11-29"
 }

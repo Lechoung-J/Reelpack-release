@@ -28,27 +28,31 @@ Reelpack 想让 AI **真的坐下来，把片子看一遍**：谁在第几秒说
 ## ⬇️ 下载
 
 - **平台**：Apple Silicon（arm64），macOS 14 或更新
-- **下载**：https://github.com/Lechoung-J/Reelpack-release/releases/tag/v0.1.2
-- **版本**：0.1.2 preview
+- **下载**：https://github.com/Lechoung-J/Reelpack-release/releases/tag/v0.2.0
+- **版本**：0.2.0 Alpha（已公证）
 - **文件**：
-  - `Reelpack-0.1.2-arm64.zip`（3,352,068 字节）
-  - `Reelpack-0.1.2-arm64.zip.sha256`
+  - `Reelpack-0.2.0-arm64.zip`（2,979,832 字节）
+  - `Reelpack-0.2.0-arm64.zip.sha256`
   - `release-manifest.json`
 - **SHA-256**：
-  `acf2e01498d60ff2024d4964a2288223c418381737120f2ee5c7412ecb5ad62c`
+  `ed554b1ace55b99c4633e7af305db29abcd8c73698fd3478bfa24e65a66bd3a4`
 
 下载后先校验：
 
 ```sh
-shasum -a 256 -c Reelpack-0.1.2-arm64.zip.sha256
+shasum -a 256 -c Reelpack-0.2.0-arm64.zip.sha256
 ```
+
+App 版本保持 0.2.0。公证更新仅涉及签名与票据。独立 [CLI 0.2.2](https://github.com/Lechoung-J/Reelpack-release/releases/tag/v0.2.2) 保持原样。
 
 ## 安装
 
 ```sh
-bash install.sh --archive 'Reelpack-0.1.2-arm64.zip' \
-  --sha256 'Reelpack-0.1.2-arm64.zip.sha256' --no-launch
+bash install.sh --archive 'Reelpack-0.2.0-arm64.zip' \
+  --sha256 'Reelpack-0.2.0-arm64.zip.sha256' --manifest release-manifest.json --no-launch
 ```
+
+替换已有 App 时，请显式加 `--replace-app`。安装器会先备份。
 
 默认安装到 `~/Applications/Reelpack.app` 与 `~/Library/Application Support/Reelpack/runtime/arm64`。
 需要原生 **Python 3.12** 与 **FFmpeg / ffprobe**；模型权重按需另装，不随包。
@@ -57,7 +61,7 @@ bash install.sh --archive 'Reelpack-0.1.2-arm64.zip' \
 
 ## 已知限制
 
-- **未公证**：本机 ad-hoc 签名，下载副本可能被 macOS Gatekeeper 拦截。
+- **App 已签名并公证**：Developer ID 签名与票据均已验证，Gatekeeper 识别为 `Notarized Developer ID`。
 - **仅 arm64**；Intel / x86_64 未构建、未验证。
 - **macOS 14 尚未实机验证**（最低目标为 14.0）。
 - **只吃本地文件**（MP4 / MOV / MKV）；不解析网页 / 平台链接。
@@ -65,7 +69,7 @@ bash install.sh --archive 'Reelpack-0.1.2-arm64.zip' \
 
 ## 关于源码
 
-源码在 [`Lechoung-J/Reelpack`](https://github.com/Lechoung-J/Reelpack)（**Fair Source，即将开放**）。
+源码在 [`Lechoung-J/reelpack-alpha`](https://github.com/Lechoung-J/reelpack-alpha)（**Fair Source**）。
 本仓库是**下载 / 校验 / 安装**端点。有问题请开 Issue。
 
 ## 许可

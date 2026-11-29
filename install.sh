@@ -12,6 +12,7 @@ RUNTIME_ROOT=${REELPACK_RUNTIME_ROOT:-}
 ARCHIVE=
 SHA256_INPUT=
 VERSION=
+PRODUCT_VERSION="0.2.0"   # 仅用于横幅展示；发布时与仓库 VERSION 文件保持一致
 ASSET_NAME=
 MANIFEST_FILE=
 MANIFEST_URL=
@@ -25,6 +26,10 @@ WHEELHOUSE=
 PUBLIC_RELEASE=0
 CHECK_ONLY=0
 NO_LAUNCH=0
+TIER=pro
+QUIET=0
+NON_INTERACTIVE=0
+DRY_RUN=0
 NO_PYTHON_DOWNLOAD=0
 NO_AGENT_REGISTER=0
 REPLACE_APP=0
@@ -35,18 +40,94 @@ ARCH=
 WORK_DIR=
 LOCK_DIR=
 APP_TARGET=
+APP_STAGE=
 CORE_DIR=
 EXPECTED_SHA256=
 MANIFEST_ASSET_URL=
 MANIFEST_ASSET_CDN_URL=
 MANIFEST_ASSET_SIZE=
 MANIFEST_VERSION=
+MANIFEST_RELEASE_TAG=
 ALLOW_HOSTS=(github.com api.github.com raw.githubusercontent.com objects.githubusercontent.com release-assets.githubusercontent.com cdn.jsdelivr.net)
 REPAIR_ENVS=()
 
 log() { printf '[Reelpack] %s\n' "$*"; }
 warn() { printf '[Reelpack] WARNING: %s\n' "$*" >&2; }
 die() { local code=$1; shift; printf '[Reelpack] ERROR: %s\n' "$*" >&2; exit "$code"; }
+
+print_banner() {
+    local columns=${COLUMNS:-80}
+    [ "${REELPACK_NO_BANNER:-0}" != 1 ] || return 0
+    [ "$QUIET" -eq 0 ] || return 0
+    case "$columns" in ''|*[!0-9]*) columns=80 ;; esac
+    if [ "$columns" -lt 60 ]; then
+        printf '%s\n' "Reelpack ${PRODUCT_VERSION} - the second eye for your scroll"
+    else
+        cat <<'REELPACK_BANNER'
+  ____            _ _                 _
+ |  _ \ ___  ___| | |_ __   __ _  ___| | __
+ | |_) / _ \/ _ \ | | '_ \ / _` |/ __| |/ /
+ |  _ <  __/  __/ | | |_) | (_| | (__|   <
+ |_| \_\___|\___|_|_| .__/ \__,_|\___|_|\_\
+REELPACK_BANNER
+        printf '                    |_|   the second eye for your scroll · v%s\n' "$PRODUCT_VERSION"
+
+    fi
+}
+
+print_tier_plan() {
+    log "Install tier: $TIER"
+    log 'Runtime environments: main, audio, transnet, ocr, music (five isolated Python environments)'
+    case "$TIER" in
+        lite) log 'ASR model: Whisper small (about 0.45 GB); lower Chinese/terminology accuracy than large-v3'; log 'Select it when running the CLI with --model small; CLI default remains large.' ;;
+        pro) log 'ASR model: Whisper large-v3 (about 3.1 GB); recommended quality baseline' ;;
+        max)
+            log 'ASR model: Whisper large-v3 (about 3.1 GB); recommended quality baseline'
+            log 'Max adds Ollama setup guidance only; no Ollama model is pulled or downloaded'
+            ;;
+    esac
+}
+
+print_ollama_guide() {
+    [ "$TIER" = max ] || return 0
+    log 'Ollama (optional): install and start Ollama yourself, then explicitly choose an Ollama backend/model in Reelpack.'
+    log 'This installer does not install Ollama, pull a model, or download Ollama weights.'
+}
+
+print_model_notice() {
+    local model=$1 command_python=$2 mode=${3:-missing}
+    if [ "$model" = small ]; then
+        if [ "$mode" = preview ]; then
+            log 'Missing-model guidance preview: Whisper small is about 0.45 GB. It is smaller and faster, but Chinese and terminology accuracy is noticeably lower than large-v3 (about 3.1 GB).'
+        else
+            log 'Whisper small is not locally prepared (about 0.45 GB). It is smaller and faster, but Chinese and terminology accuracy is noticeably lower than large-v3 (about 3.1 GB).'
+        fi
+        log 'No model is downloaded automatically. To prepare it explicitly, run:'
+        printf '  HF_HOME=%q HF_HUB_CACHE=%q %q -I -B -c %q\n' "$MODEL_HF_HOME" "$MODEL_HUB_CACHE" "$command_python" 'from faster_whisper import WhisperModel; WhisperModel("small", device="cpu", compute_type="int8")'
+    else
+        if [ "$mode" = preview ]; then
+            log 'Missing-model guidance preview: Whisper large-v3 needs about 3.1 GB (preparation time depends on network speed).'
+        else
+            log 'Whisper large-v3 is not locally prepared (about 3.1 GB; preparation time depends on network speed).'
+        fi
+        log 'It is the recommended transcription quality baseline; small is faster and smaller, but Chinese and terminology accuracy is noticeably lower.'
+        log 'No model is downloaded automatically. To prepare it explicitly, run:'
+        printf '  HF_HOME=%q HF_HUB_CACHE=%q %q -I -B -c %q\n' "$MODEL_HF_HOME" "$MODEL_HUB_CACHE" "$command_python" 'from faster_whisper import WhisperModel; WhisperModel("large-v3", device="cpu", compute_type="int8")'
+    fi
+    log 'Without a prepared Whisper model, transcription remains not_run; visual analysis and audio measurements remain available.'
+}
+
+print_dry_run() {
+    local model
+    if [ "$TIER" = lite ]; then model=small; else model=large-v3; fi
+    MODEL_HF_HOME=${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}
+    MODEL_HUB_CACHE=${HF_HUB_CACHE:-${HUGGINGFACE_HUB_CACHE:-$MODEL_HF_HOME/hub}}
+    print_tier_plan
+    print_ollama_guide
+    log "Dry run: would verify or prepare Whisper $model; model readiness is not checked and no download will run."
+    print_model_notice "$model" 'python3' preview
+    log 'No files, environments, applications, or system settings were changed.'
+}
 
 usage() {
     printf '%s\n' "Usage: /bin/bash $PROGRAM_NAME [options]
@@ -59,7 +140,7 @@ Local, verified installation (no release required):
   --no-python-download       Do not install a managed Python via an existing uv
 
 Release installation:
-  --version VERSION          Release tag; asset version omits a leading v
+  --version VERSION          Semver 0.2.0 maps to v0.2.0; custom tags remain unchanged
   --manifest-url HTTPS_URL   Release manifest; requires --public-release
   --public-release           Explicitly authorize unauthenticated public downloads
   --repo OWNER/NAME          Default: Lechoung-J/Reelpack-release
@@ -69,6 +150,12 @@ Release installation:
   --jsdelivr-manifest-url U  Optional published small manifest; never a binary ZIP
   --gitee-mirror-base URL    Optional published mirror directory
   --allow-host HOST          Allow a manifest asset hostname (repeatable)
+
+Install profile:
+  --tier lite|pro|max          Default: pro; lite uses small, pro uses large-v3, max adds Ollama guidance only
+  --quiet                      Suppress the ASCII banner
+  --non-interactive            Never prompt; print model preparation guidance instead
+  --dry-run                    Preview tier actions without changing the system
 
 Runtime and destination:
   --app-dir DIR              Default: ~/Applications (destination: Reelpack.app)
@@ -81,6 +168,11 @@ Runtime and destination:
   --no-launch                Run runtime checks without launching the GUI
   --no-agent-register        Skip agent skills and ~/.local/bin entry; keep runtime CLI/skill
   -h, --help                 Show this help
+
+Official v0.2.0 (save and inspect install.sh first; copy either command):
+  /bin/bash ./install.sh --public-release --version v0.2.0 --manifest-url https://github.com/Lechoung-J/Reelpack-release/releases/download/v0.2.0/release-manifest.json --no-launch
+  /bin/bash ./install.sh --public-release --version v0.2.0 --no-launch
+The second command verifies the matching release's .zip.sha256 sidecar.
 
 Private repositories use an authenticated gh command directly, never a credentialed
 proxy. Public fallback: GitHub -> configured gh-proxy -> manifest cdn_url -> configured Gitee.
@@ -97,6 +189,10 @@ Exit codes: 0 ready; 2 usage/platform/Python; 3 App/download/integrity;
 need_value() { [ "$#" -ge 2 ] && [ -n "$2" ] || die 2 "Missing value for $1"; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --tier) need_value "$@"; TIER=$2; shift 2 ;;
+        --quiet) QUIET=1; shift ;;
+        --non-interactive) NON_INTERACTIVE=1; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
         --app-dir) need_value "$@"; APP_DIR=$2; shift 2 ;;
         --runtime-root) need_value "$@"; RUNTIME_ROOT=$2; shift 2 ;;
         --archive) need_value "$@"; ARCHIVE=$2; shift 2 ;;
@@ -125,6 +221,12 @@ while [ "$#" -gt 0 ]; do
         *) die 2 "Unknown option: $1 (use --help)" ;;
     esac
 done
+case "$TIER" in lite|pro|max) ;; *) die 2 "--tier must be lite, pro or max" ;; esac
+print_banner
+if [ "$DRY_RUN" -eq 1 ]; then
+    print_dry_run
+    exit 0
+fi
 case "$PIP_BACKEND" in auto|pip|uv) ;; *) die 2 "--pip-backend must be auto, pip or uv" ;; esac
 [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 2 "Invalid repository name"
 if [ "$CHECK_ONLY" -eq 1 ]; then
@@ -133,6 +235,27 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
         die 2 "--check examines an existing installation; do not combine it with installation inputs"
 fi
 [ -z "$MANIFEST_FILE" ] || [ -z "$MANIFEST_URL" ] || die 2 "Choose --manifest or --manifest-url"
+# Pure argument checks precede Python discovery/download and all runtime writes.
+if [ -n "$VERSION" ]; then
+    [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$ ]] || die 2 "Invalid version/tag"
+    if [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z0-9.-]+)?(\+[A-Za-z0-9.-]+)?$ ]]; then VERSION="v$VERSION"; fi
+fi
+[ -z "$ASSET_NAME" ] || [[ "$ASSET_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,159}\.zip$ ]] || die 2 "Invalid ZIP asset filename"
+if [ -n "$MANIFEST_URL" ]; then
+    [ "$PUBLIC_RELEASE" -eq 1 ] || die 2 "--manifest-url requires --public-release; private metadata must use a local --manifest"
+    [[ "${MANIFEST_URL##*/}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.json$ ]] || die 2 "Manifest URL needs a plain .json basename"
+fi
+for configured_url in "$MANIFEST_URL" "$GITHUB_BASE" "$GH_PROXY_BASE" "$JSDELIVR_MANIFEST_URL" "$GITEE_MIRROR_BASE"; do
+    [ -z "$configured_url" ] || [[ "$configured_url" =~ ^https://[A-Za-z0-9.-]+(:443)?(/[^[:space:]\?\#\\]*)?$ ]] || die 2 "Invalid configured HTTPS download location"
+done
+[ -z "$ARCHIVE" ] || { [ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ]; } || die 2 "Local archive must be a regular, non-symlink file"
+[ -z "$ARCHIVE" ] || [ -n "$SHA256_INPUT$MANIFEST_FILE$MANIFEST_URL" ] || die 2 "Local archives require --sha256 or --manifest"
+[ -z "$MANIFEST_FILE" ] || [ -f "$MANIFEST_FILE" ] || die 2 "Manifest file does not exist"
+[ -z "$WHEELHOUSE" ] || [ -d "$WHEELHOUSE" ] || die 2 "Wheelhouse directory does not exist"
+[ -z "$SHA256_INPUT" ] || [[ "$SHA256_INPUT" =~ ^[a-fA-F0-9]{64}$ ]] || [ -f "$SHA256_INPUT" ] || die 2 "Invalid --sha256 value or missing checksum file"
+for host in "${ALLOW_HOSTS[@]}"; do
+    [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die 2 "Invalid allowed hostname"
+done
 for name in ${REPAIR_ENVS[@]+"${REPAIR_ENVS[@]}"}; do
     case "$name" in main|audio|transnet|ocr|music) ;; *) die 2 "Unknown environment to repair: $name" ;; esac
 done
@@ -183,7 +306,7 @@ else
         "$RUNTIME_ROOT/.venv/bin/python" "$(command -v python3 2>/dev/null || true)"; do
         if [ -n "$candidate" ] && native_python "$candidate"; then PYTHON=$candidate; break; fi
     done
-    if [ -z "$PYTHON" ] && [ -n "$UV" ]; then
+    if [ -z "$PYTHON" ] && [ -n "$UV" ] && [ "$CHECK_ONLY" -eq 0 ]; then
         candidate=$(UV_NO_CONFIG=1 "$UV" --no-config python find --offline 3.12 2>/dev/null || true)
         if [ -n "$candidate" ] && native_python "$candidate"; then PYTHON=$candidate; fi
         if [ -z "$PYTHON" ] && [ "$NO_PYTHON_DOWNLOAD" -eq 0 ]; then
@@ -223,6 +346,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import tempfile
 import sys
 import unicodedata
 from urllib.parse import urlsplit
@@ -240,9 +364,13 @@ def path(value):
 def canonical(value):
     return Path(os.path.realpath(path(value)))
 def version(value):
-    if not re.fullmatch(r"v?[A-Za-z0-9][A-Za-z0-9._-]{0,79}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", value):
         fail("invalid version/tag")
     return value
+
+def release_tag(value):
+    value = version(value)
+    return "v" + value if re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?", value) else value
 def filename(value):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,159}\.zip", value):
         fail("invalid ZIP asset filename")
@@ -279,11 +407,66 @@ def skill_file_status(destination, content):
     if p.stat().st_size != len(content): return "conflict"
     return "reused" if p.read_bytes() == content else "conflict"
 
-def skill_materialize(directory, files, check_only=False, require_empty=False):
+def skill_digest(p):
+    p = skill_safe_path(p)
+    if not p.is_file() or p.stat().st_nlink != 1 or p.stat().st_size > 2 * 1024 * 1024:
+        fail(f"not a small single-link managed file: {p}")
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def skill_record(p):
+    p = skill_safe_path(p)
+    skill_digest(p)
+    record = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(record, dict) or record.get("managed_by") != "reelpack-install" or record.get("schema_version") != 1:
+        fail("unmanaged integration report preserved")
+    return record
+
+def skill_upgrade(directory, files, states, owned, check_only):
+    # A marker is never ownership proof: every existing member must match its old hash.
+    for name in files:
+        p = directory / name
+        if states[name] == "missing" or owned.get(str(p)) != skill_digest(p):
+            return {"status": "conflict", "reason": "existing content differs from verified ownership; use manual integration", "files": []}
+    if check_only:
+        return {"status": "update_available", "reason": "verified managed files can be backed up and upgraded", "files": []}
+    backup = Path(tempfile.mkdtemp(prefix=directory.name + ".backup-", dir=directory.parent))
+    staged = Path(tempfile.mkdtemp(prefix=".reelpack-update-", dir=directory.parent))
+    changed = []
+    try:
+        for name, (content, mode) in files.items():
+            source = skill_safe_path(directory / name)
+            if owned[str(source)] != skill_digest(source): fail("managed file changed during upgrade")
+            shutil.copy2(source, backup / name, follow_symlinks=False)
+            with (staged / name).open("xb") as out: out.write(content)
+            (staged / name).chmod(mode)
+        for name in files:
+            destination = skill_safe_path(directory / name)
+            if owned[str(destination)] != skill_digest(destination): fail("managed file changed during upgrade")
+            replacement = skill_safe_path(staged / name)
+            os.replace(replacement, destination)
+            changed.append(name)
+    except BaseException:
+        for name in reversed(changed):
+            source, destination = skill_safe_path(backup / name), skill_safe_path(directory / name)
+            os.replace(source, destination)
+        raise
+    finally:
+        # Only this transaction's files/empty staging directory; never glob cleanup.
+        for name in files:
+            p = skill_safe_path(staged / name)
+            if p.is_file(): p.unlink()
+        skill_safe_path(staged).rmdir()
+    return {"status": "upgraded", "backup": str(backup), "files": [
+        {"path": str(directory / name), "sha256": hashlib.sha256(content).hexdigest(), "status": "upgraded", "previous_sha256": owned[str(directory / name)], "backup": str(backup / name)}
+        for name, (content, _) in files.items()]}
+
+def skill_materialize(directory, files, check_only=False, require_empty=False, owned=None):
     directory = skill_safe_path(directory)
     if directory.exists() and not directory.is_dir(): fail(f"non-directory preserved: {directory}")
     states = {name: skill_file_status(directory / name, content) for name, (content, _) in files.items()}
     if "conflict" in states.values():
+        if owned:
+            return skill_upgrade(directory, files, states, owned, check_only)
         return {"status": "conflict", "reason": "existing content differs; use manual integration", "files": []}
     for name, (_, mode) in files.items():
         if mode & 0o111 and states[name] == "reused" and not os.access(directory / name, os.X_OK):
@@ -324,6 +507,7 @@ def integrate_skills(app, runtime, register=True, check_only=False, native_brew=
     direct_command = (f"env REELPACK_RUNTIME_ROOT={shlex.quote(str(runtime))} "
         f"{shlex.quote(str(runtime / '.venv/bin/python'))} -B {shlex.quote(str(adapter))}")
     guidance = f"## Installed command\n\nCall this absolute entry if `reelpack` is not on PATH:\n\n```bash\n{shlex.quote(str(entry))} \"<local video file>\" --output-dir ~/Reelpack\n```\n\nIf the installer preserved an existing custom entry, use this direct adapter instead:\n\n```bash\n{direct_command} \"<local video file>\" --output-dir ~/Reelpack\n```\n\n"
+    guidance += "If the entry and adapter are both missing, this is a leftover skill from a removed installation. Restore the verified official App/runtime with the saved installer and matching release manifest or SHA256; use --replace-app only when replacing an existing App, then start a new agent session. Do not substitute a development build for a verified release.\n\n"
     native = (frontmatter + guidance).encode("utf-8") + canonical
     metadata = {"schema_version": 1, "managed_by": "reelpack-install", "name": "reelpack", "canonical_sha256": hashlib.sha256(canonical).hexdigest(), "skill_sha256": hashlib.sha256(native).hexdigest()}
     metadata_bytes = (json.dumps(metadata, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -343,12 +527,50 @@ def integrate_skills(app, runtime, register=True, check_only=False, native_brew=
         # agent_entry prepares the real cache before importing Core or workers.
         f"exec {shlex.quote(str(runtime / '.venv/bin/python'))} -B {shlex.quote(str(adapter))} \"$@\"\n").encode("utf-8")
     report = {"schema_version": 1, "managed_by": "reelpack-install", "app_skill": str(source), "canonical_sha256": metadata["canonical_sha256"], "skill_sha256": metadata["skill_sha256"], "launchers": [], "agents": [], "files": []}
+    report_path = runtime / "skill-integration.json"
+    previous = {}
+    try:
+        if os.path.lexists(report_path): previous = skill_record(report_path)
+    except (OSError, ValueError):
+        pass  # Unknown reports never authorize overwriting a canonical skill or launcher.
+    owned = {item.get("path"): item.get("sha256") for item in previous.get("files", []) if isinstance(item, dict)} if isinstance(previous.get("files", []), list) else {}
+    report["upgrades"] = previous.get("upgrades", []) if isinstance(previous.get("upgrades", []), list) else []
     def materialize(directory, files, require_empty=False):
         try:
-            outcome = skill_materialize(directory, files, check_only, require_empty)
+            ownership = owned
+            if require_empty:
+                ownership = {}
+                metadata_path = directory / ".metadata.json"
+                if os.path.lexists(metadata_path):
+                    try:
+                        old = skill_record(metadata_path)
+                        ownership = {str(directory / "SKILL.md"): old.get("skill_sha256"), str(metadata_path): skill_digest(metadata_path)}
+                    except (OSError, ValueError):
+                        pass
+            if not require_empty and "reelpack" in files and str(directory / "reelpack") not in ownership:
+                # Runtime relocation: parse the old launcher assignment as data, never source it.
+                destination = directory / "reelpack"
+                if os.path.lexists(destination):
+                    try:
+                        skill_digest(destination)
+                        assignments = [line for line in destination.read_text(encoding="utf-8").splitlines() if line.startswith("export REELPACK_RUNTIME_ROOT=")]
+                        if len(assignments) == 1:
+                            words = shlex.split(assignments[0])
+                            if len(words) == 2:
+                                old_runtime = skill_safe_path(words[1].split("=", 1)[1])
+                                old_report = skill_record(old_runtime / "skill-integration.json")
+                                for item in old_report.get("files", []):
+                                    if isinstance(item, dict) and item.get("path") == str(destination):
+                                        ownership = {**ownership, str(destination): item.get("sha256")}
+                    except (OSError, ValueError, TypeError):
+                        pass
+            outcome = skill_materialize(directory, files, check_only, require_empty, ownership)
         except (OSError, ValueError) as exc:
             outcome = {"status": "unsafe", "reason": str(exc), "files": []}
         report["files"].extend(outcome["files"])
+        if outcome["status"] == "upgraded":
+            report["upgrades"].append({"directory": str(directory), "backup": outcome["backup"], "files": outcome["files"]})
+            print(f"[Reelpack] Managed integration upgraded; backup: {outcome['backup']}")
         return {key: value for key, value in outcome.items() if key != "files"}
     canonical_path = runtime / "share/reelpack/SKILL.md"
     report["canonical_skill"] = {"path": str(canonical_path), **materialize(canonical_path.parent, {"SKILL.md": (canonical, 0o600)})}
@@ -359,7 +581,7 @@ def integrate_skills(app, runtime, register=True, check_only=False, native_brew=
         report["launchers"].append({"path": str(destination), **outcome})
         print(f"[Reelpack] Command entry: {destination} ({outcome['status']})")
         if outcome.get("reason"): print(f"[Reelpack] WARNING: {outcome['reason']}")
-    ready_entries = [item for item in report["launchers"] if item["status"] in ("installed", "reused", "ready")]
+    ready_entries = [item for item in report["launchers"] if item["status"] in ("installed", "upgraded", "reused", "ready")]
     command_entry = shlex.quote(ready_entries[0]["path"]) if ready_entries else direct_command
     print(f"[Reelpack] Command to use: {command_entry}")
     if ready_entries:
@@ -383,10 +605,15 @@ def integrate_skills(app, runtime, register=True, check_only=False, native_brew=
         report["agents"].append({"agent": agent, "detected": bool(detected), "path": str(destination / "SKILL.md"), **outcome})
         print(f"[Reelpack] {agent}: {outcome['status']} at {destination / 'SKILL.md'}")
         if outcome.get("reason"): print(f"[Reelpack] WARNING: {outcome['reason']}")
-        if outcome["status"] in ("installed", "reused", "ready"):
+        if outcome["status"] in ("installed", "upgraded", "reused", "ready"):
             print(f"[Reelpack] {agent}: start a new session and ask it to use the reelpack skill.")
         else:
             print(f"[Reelpack] {agent}: manual integration: ask the agent to read {source}, then use: {command_entry}. To enable native discovery, create its config directory and rerun without --no-agent-register; existing custom content must be moved manually first.")
+    # Keep old ownership evidence for disabled/conflicting entries; hashes never authorize a changed file.
+    recorded = {item["path"] for item in report["files"]}
+    for item in previous.get("files", []) if isinstance(previous.get("files", []), list) else []:
+        if isinstance(item, dict) and item.get("path") not in recorded:
+            report["files"].append(item)
     report_path = runtime / "skill-integration.json"
     if check_only:
         print(f"[Reelpack] Read-only integration check; no skills, command entries or report written ({report_path}).")
@@ -400,7 +627,7 @@ def integrate_skills(app, runtime, register=True, check_only=False, native_brew=
                 previous = json.loads(report_path.read_text(encoding="utf-8"))
                 if not isinstance(previous, dict) or previous.get("managed_by") != "reelpack-install" or previous.get("schema_version") != 1:
                     fail("unmanaged integration report preserved")
-                # Only this installer's report is refreshed; skill/launcher contents never are.
+                # Record verified upgrades and retained rollback backups.
                 fd = os.open(report_path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
             else:
                 fd = os.open(report_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -463,19 +690,29 @@ try:
         if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
             fail("unsupported manifest schema_version (expected integer 1)")
         ver = version(data["version"])
+        if re.match(r"^v[0-9]+\.[0-9]+\.[0-9]+", ver): fail("manifest version must omit the v prefix")
+        tag = version(data["release_tag"]) if "release_tag" in data else release_tag(ver)
         if data.get("repository", repo) != repo: fail("manifest repository mismatch")
-        if requested and requested.removeprefix("v") != ver.removeprefix("v"): fail("manifest version mismatch")
+        if requested and release_tag(requested) != tag: fail("manifest release_tag/version mismatch")
+        if re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?", tag) and tag.removeprefix("v") != ver:
+            fail("manifest version and release_tag mismatch")
         asset = data["assets"][arch]
         name = filename(asset["filename"])
         digest = asset["sha256"]
         if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest): fail("invalid manifest SHA256")
         asset_url = asset.get("url", "")
-        if asset_url: url(asset_url)
+        if asset_url:
+            url(asset_url)
+            location = urlsplit(asset_url)
+            if location.path.rsplit("/", 1)[-1] != name: fail("manifest URL filename mismatch")
+            if "/releases/download/" in location.path:
+                expected_path = f"/{repo}/releases/download/{tag}/{name}"
+                if location.path != expected_path: fail("manifest URL repository/tag/filename mismatch")
         asset_cdn_url = asset.get("cdn_url", "")
         if asset_cdn_url: url(asset_cdn_url)
         size = asset.get("size", "")
         if size != "" and (type(size) is not int or not 0 < size <= 4 * 1024**3): fail("invalid manifest asset size")
-        for key, value in (("version", ver), ("filename", name), ("sha256", digest.lower()), ("url", asset_url), ("cdn_url", asset_cdn_url), ("size", size)):
+        for key, value in (("version", ver), ("release_tag", tag), ("filename", name), ("sha256", digest.lower()), ("url", asset_url), ("cdn_url", asset_cdn_url), ("size", size)):
             print(f"{key}\t{value}")
     elif command == "hash":
         p, expected, size = path(args[0]), args[1], args[2]
@@ -575,6 +812,13 @@ try:
             if os.path.commonpath((str(root), str(p))) != str(root): fail("rename path outside expected root")
         if not source.exists() or os.path.lexists(destination): fail("rename source missing or destination occupied")
         os.rename(source, destination)
+    elif command == "clean-app-stage":
+        stage, root, target = path(args[0]), canonical(args[1]), path(args[2])
+        if stage.parent != root or not stage.name.startswith(".reelpack-stage.") or canonical(str(stage)) != stage:
+            fail("unsafe App stage cleanup path")
+        if target != root / "Reelpack.app" or not target.is_dir() or target.is_symlink():
+            fail("promoted App is missing")
+        skill_safe_path(stage).rmdir()  # Empty only, exact stage passed by this invocation.
     elif command == "lock":
         root, owner = canonical(args[0]), args[1]
         lock = root / ".reelpack-install.lock"
@@ -638,6 +882,9 @@ cleanup() {
     fi
     if [ "$code" -ne 0 ] && [ -n "$WORK_DIR" ]; then
         warn "Staging and dependency logs preserved at: $WORK_DIR"
+    fi
+    if [ "$code" -ne 0 ] && [ -n "$APP_STAGE" ]; then
+        warn "App staging preserved for diagnosis: $APP_STAGE"
     fi
     exit "$code"
 }
@@ -720,6 +967,7 @@ parse_manifest() {
     while IFS=$'\t' read -r key value; do
         case "$key" in
             version) MANIFEST_VERSION=$value ;;
+            release_tag) MANIFEST_RELEASE_TAG=$value ;;
             filename) [ -z "$ASSET_NAME" ] || [ "$ASSET_NAME" = "$value" ] || die 3 "Manifest asset name mismatch"; ASSET_NAME=$value ;;
             sha256) EXPECTED_SHA256=$value ;;
             url) MANIFEST_ASSET_URL=$value ;;
@@ -727,7 +975,7 @@ parse_manifest() {
             size) MANIFEST_ASSET_SIZE=$value ;;
         esac
     done <<< "$fields"
-    [ -n "$VERSION" ] || VERSION=$MANIFEST_VERSION
+    [ -n "$VERSION" ] || VERSION=$MANIFEST_RELEASE_TAG
     [ -z "$MANIFEST_ASSET_URL" ] || py_task url "$MANIFEST_ASSET_URL" "${ALLOW_HOSTS[@]}" || die 3 "Manifest archive domain is not allowed"
     [ -z "$MANIFEST_ASSET_CDN_URL" ] || py_task url "$MANIFEST_ASSET_CDN_URL" "${ALLOW_HOSTS[@]}" || die 3 "Manifest CDN URL/domain is not allowed"
 }
@@ -744,6 +992,11 @@ elif [ -e "$APP_TARGET" ] || [ -L "$APP_TARGET" ]; then
     fi
 fi
 
+# Validate local manifest data before acquiring locks or creating runtime/staging.
+if [ -n "$MANIFEST_FILE" ]; then parse_manifest "$MANIFEST_FILE"; fi
+if [ "$CHECK_ONLY" -eq 0 ] && [ "$PUBLIC_RELEASE" -eq 1 ] && [ -z "$ARCHIVE$VERSION$MANIFEST_URL" ] && { [ ! -e "$APP_TARGET" ] || [ "$REPLACE_APP" -eq 1 ]; }; then
+    die 2 "Public downloads require --version or a versioned --manifest-url"
+fi
 if [ "$CHECK_ONLY" -eq 0 ]; then
     /bin/mkdir -p "$RUNTIME_ROOT" || die 4 "Cannot create runtime root without sudo: $RUNTIME_ROOT"
     LOCK_DIR=$(py_task lock "$RUNTIME_ROOT" "$LOCK_OWNER") || die 4 "Runtime is locked by another/stale installer. Inspect .reelpack-install.lock manually; it was not removed."
@@ -760,7 +1013,7 @@ if [ "$CHECK_ONLY" -eq 0 ] && { [ ! -e "$APP_TARGET" ] || [ "$REPLACE_APP" -eq 1
         public_download "$MANIFEST_URL" "$manifest_basename" "$WORK_DIR/install-manifest.json" manifest
         MANIFEST_FILE="$WORK_DIR/install-manifest.json"
     fi
-    if [ -n "$MANIFEST_FILE" ]; then parse_manifest "$MANIFEST_FILE"; fi
+    if [ -n "$MANIFEST_URL" ]; then parse_manifest "$MANIFEST_FILE"; fi
     if [ -n "$ARCHIVE" ]; then
         [ -n "$ASSET_NAME" ] || ASSET_NAME=${ARCHIVE##*/}
         # A local filename need not follow release naming; it is never a remote URL.
@@ -808,15 +1061,17 @@ if [ "$CHECK_ONLY" -eq 0 ] && { [ ! -e "$APP_TARGET" ] || [ "$REPLACE_APP" -eq 1
     validate_app "$extracted_app"
     /bin/mkdir -p "$APP_DIR" || die 3 "Cannot create App directory without sudo: $APP_DIR"
     [ -w "$APP_DIR" ] || die 3 "App directory is not writable by your user: $APP_DIR"
-    app_stage=$(/usr/bin/mktemp -d "$APP_DIR/.reelpack-stage.XXXXXXXX") || die 3 "Cannot stage App in destination volume"
-    /usr/bin/ditto "$extracted_app" "$app_stage/Reelpack.app" || die 3 "ditto could not copy App; existing target preserved"
-    validate_app "$app_stage/Reelpack.app"
+    APP_STAGE=$(/usr/bin/mktemp -d "$APP_DIR/.reelpack-stage.XXXXXXXX") || die 3 "Cannot stage App in destination volume"
+    /usr/bin/ditto "$extracted_app" "$APP_STAGE/Reelpack.app" || die 3 "ditto could not copy App; existing target preserved"
+    validate_app "$APP_STAGE/Reelpack.app"
     if [ -e "$APP_TARGET" ]; then
         backup_app="$APP_TARGET.backup-$(/bin/date +%Y%m%d-%H%M%S)-$$"
         py_task move "$APP_TARGET" "$backup_app" "$APP_DIR" || die 3 "Cannot safely back up existing App"
         log "Existing App backed up: $backup_app"
     fi
-    py_task move "$app_stage/Reelpack.app" "$APP_TARGET" "$APP_DIR" || die 3 "Could not promote staged App. Any existing backup remains intact."
+    py_task move "$APP_STAGE/Reelpack.app" "$APP_TARGET" "$APP_DIR" || die 3 "Could not promote staged App. Any existing backup remains intact."
+    py_task clean-app-stage "$APP_STAGE" "$APP_DIR" "$APP_TARGET" || die 3 "App promoted but empty stage cleanup failed: $APP_STAGE"
+    APP_STAGE=
     log "Installed App: $APP_TARGET"
 fi
 
@@ -976,19 +1231,60 @@ setup_environment music .venv-music "$CORE_DIR/requirements-music.txt" ""
 log "App: $APP_TARGET"
 log "Runtime root: $RUNTIME_ROOT"
 log "Environments: .venv / .venv-audio / .venv-transnet / .venv-ocr / .venv-music"
-log "ASR: the App/CLI uses large-v3; faster-whisper automatically caches it on first use. This installer does not download model weights."
+print_tier_plan
 log "Acceleration cache: REELPACK_CACHE_ROOT or ~/Library/Caches/Reelpack; actual write denial falls back to stable TMPDIR/reelpack-cache-uid."
-log "ASR cache: preserves HF_HOME; persistent default is XDG_CACHE_HOME/huggingface or ~/.cache/huggingface. TORCH_HOME likewise stays persistent. Existing read-only Whisper snapshots use offline mode; no model download is attempted by checks."
-log "Optional pre-download command (may download several GB; honors your HF_ENDPOINT):"
-printf '  %q -c %q\n' "$RUNTIME_ROOT/.venv/bin/python" 'from faster_whisper import WhisperModel; WhisperModel("large-v3", device="cpu", compute_type="int8")'
+MODEL_HF_HOME=${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}
+MODEL_HUB_CACHE=${HF_HUB_CACHE:-${HUGGINGFACE_HUB_CACHE:-$MODEL_HF_HOME/hub}}
+case "$TIER" in lite) MODEL_NAME=small ;; *) MODEL_NAME=large-v3 ;; esac
+model_cache_ready() {
+    local repository=$1 snapshot required
+    for snapshot in "$MODEL_HUB_CACHE/models--Systran--faster-whisper-$repository"/snapshots/*; do
+        [ -d "$snapshot" ] || continue
+        local ready=1
+        for required in model.bin config.json tokenizer.json; do
+            [ -s "$snapshot/$required" ] || ready=0
+        done
+        if [ -s "$snapshot/vocabulary.json" ] || [ -s "$snapshot/vocabulary.txt" ]; then :; else ready=0; fi
+        [ "$ready" -eq 0 ] || return 0
+    done
+    return 1
+}
+if [ "$CHECK_ONLY" -eq 1 ]; then
+    if model_cache_ready "$MODEL_NAME"; then
+        log "Read-only model check: Whisper $MODEL_NAME files are present (filename/size presence only; inference not tested)."
+    else
+        log "Read-only model check: Whisper $MODEL_NAME is not locally prepared."
+        print_model_notice "$MODEL_NAME" "$RUNTIME_ROOT/.venv/bin/python"
+    fi
+elif ! model_cache_ready "$MODEL_NAME"; then
+    print_model_notice "$MODEL_NAME" "$RUNTIME_ROOT/.venv/bin/python"
+    if [ "$NON_INTERACTIVE" -eq 0 ] && [ -t 0 ]; then
+        printf 'Prepare Whisper %s now? This explicitly accesses the model source and may use the network. [y/N] ' "$MODEL_NAME"
+        read -r model_answer || model_answer=n
+        case "$model_answer" in y|Y|yes|YES)
+            log "Preparing Whisper $MODEL_NAME after explicit confirmation; this may download model weights."
+            HF_HOME="$MODEL_HF_HOME" HF_HUB_CACHE="$MODEL_HUB_CACHE" \
+                "$RUNTIME_ROOT/.venv/bin/python" -I -B -c \
+                "from faster_whisper import WhisperModel; WhisperModel(\"$MODEL_NAME\", device=\"cpu\", compute_type=\"int8\")" || warn "Whisper $MODEL_NAME preparation did not complete; no further download was attempted."
+            ;;
+            *) log "Whisper $MODEL_NAME was not prepared; no download attempted." ;;
+        esac
+    else
+        log 'Non-interactive mode: no prompt and no model download was attempted.'
+    fi
+else
+    log "Whisper $MODEL_NAME files are present in the local model cache (filename/size presence only; inference not tested)."
+fi
+log "ASR cache: preserves HF_HOME; persistent default is XDG_CACHE_HOME/huggingface or ~/.cache/huggingface. TORCH_HOME likewise stays persistent. Model checks never download weights."
+print_ollama_guide
 "$PYTHON" -I -B - <<'PY'
 import csv
 import os
 from pathlib import Path
 home = Path.home()
-labels = Path(os.environ.get("READWECHAT_PANNS_LABELS", str(home / "panns_data/class_labels_indices.csv"))).expanduser()
-weights = Path(os.environ.get("READWECHAT_PANNS_CHECKPOINT", str(home / "panns_data/Cnn14_mAP=0.431.pth"))).expanduser()
-sed = Path(os.environ.get("READWECHAT_PANNS_SED_CHECKPOINT", str(home / "panns_data/Cnn14_DecisionLevelMax_mAP=0.385.pth"))).expanduser()
+labels = Path(os.environ.get("REELPACK_PANNS_LABELS", str(home / "panns_data/class_labels_indices.csv"))).expanduser()
+weights = Path(os.environ.get("REELPACK_PANNS_CHECKPOINT", str(home / "panns_data/Cnn14_mAP=0.431.pth"))).expanduser()
+sed = Path(os.environ.get("REELPACK_PANNS_SED_CHECKPOINT", str(home / "panns_data/Cnn14_DecisionLevelMax_mAP=0.385.pth"))).expanduser()
 try:
     valid_labels = labels.is_file() and labels.stat().st_size < 1024 * 1024
     if valid_labels:
@@ -1031,7 +1327,7 @@ py_task skills "$APP_TARGET" "$RUNTIME_ROOT" "$NO_AGENT_REGISTER" "$CHECK_ONLY" 
     die 3 "Cannot validate Reelpack skill/CLI integration resources"
 if [ "$NO_LAUNCH" -eq 0 ]; then
     launch_arguments=(--env "REELPACK_RUNTIME_ROOT=$RUNTIME_ROOT" --env "PATH=$PATH")
-    for variable in REELPACK_CACHE_ROOT NUMBA_CACHE_DIR MPLCONFIGDIR PYTHONPYCACHEPREFIX HF_ENDPOINT HF_HOME HF_HUB_CACHE HUGGINGFACE_HUB_CACHE TORCH_HOME XDG_CACHE_HOME READWECHAT_PANNS_CHECKPOINT READWECHAT_PANNS_SED_CHECKPOINT READWECHAT_PANNS_LABELS; do
+    for variable in REELPACK_CACHE_ROOT NUMBA_CACHE_DIR MPLCONFIGDIR PYTHONPYCACHEPREFIX HF_ENDPOINT HF_HOME HF_HUB_CACHE HUGGINGFACE_HUB_CACHE TORCH_HOME XDG_CACHE_HOME REELPACK_PANNS_CHECKPOINT REELPACK_PANNS_SED_CHECKPOINT REELPACK_PANNS_LABELS; do
         value=${!variable:-}
         [ -z "$value" ] || launch_arguments+=(--env "$variable=$value")
     done
@@ -1043,10 +1339,10 @@ fi
 [ -z "$WORK_DIR" ] || log "Staging/logs retained for review: $WORK_DIR"
 
 # Small manifest example (publish only when these assets actually exist):
-# {"schema_version":1,"version":"0.1.0","repository":"Lechoung-J/Reelpack-release",
-#  "assets":{"arm64":{"filename":"Reelpack-0.1.0-arm64.zip",
-#   "url":"https://github.com/Lechoung-J/Reelpack-release/releases/download/v0.1.0/Reelpack-0.1.0-arm64.zip",
-#   "cdn_url":"https://cdn.jsdelivr.net/gh/Lechoung-J/Reelpack-release@v0.1.0/Reelpack-0.1.0-arm64.zip",
+# {"schema_version":1,"version":"0.2.0","release_tag":"v0.2.0","repository":"Lechoung-J/Reelpack-release",
+#  "assets":{"arm64":{"filename":"Reelpack-0.2.0-arm64.zip",
+#   "url":"https://github.com/Lechoung-J/Reelpack-release/releases/download/v0.2.0/Reelpack-0.2.0-arm64.zip",
+#   "cdn_url":"https://cdn.jsdelivr.net/gh/Lechoung-J/Reelpack-release@v0.2.0/Reelpack-0.2.0-arm64.zip",
 #   "sha256":"<64 lowercase hex digits>","size":12345}}}
 # A cdn_url is optional and must refer to an actually published repository file,
 # not an invented GitHub Release proxy. The identical ZIP still needs SHA256.

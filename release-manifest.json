@@ -1,14 +1,23 @@
 {
   "schema_version": 1,
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "release_tag": "v0.2.0",
+  "source_commit": "5466306f4a48879948889c693f8dce8173ca39e9",
+  "source_dirty": false,
   "repository": "Lechoung-J/Reelpack-release",
   "minimum_macos": "14.0",
   "distribution_status": "preview",
   "assets": {
     "arm64": {
-      "filename": "Reelpack-0.1.0-arm64.zip",
-      "sha256": "f52e22798bd2b7067647291a908aad3655df1896f8c6772b5c5edcbe16ee20f7",
-      "size": 3304447
+      "filename": "Reelpack-0.2.0-arm64.zip",
+      "sha256": "ed554b1ace55b99c4633e7af305db29abcd8c73698fd3478bfa24e65a66bd3a4",
+      "size": 2979832,
+      "url": "https://github.com/Lechoung-J/Reelpack-release/releases/download/v0.2.0/Reelpack-0.2.0-arm64.zip"
     }
-  }
+  },
+  "signing": "Developer ID Application",
+  "notarized": true,
+  "notarization_status": "Accepted",
+  "ticket_stapled": true,
+  "distribution_updated_at": "2026-11-29"
 }

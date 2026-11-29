@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "product": "Reelpack App",
+  "version": "0.2.0",
+  "release_tag": "v0.2.0",
+  "architecture": "arm64",
+  "signing": "Developer ID Application",
+  "notarized": true,
+  "notarization_status": "Accepted",
+  "notarization_submission_id": "3d2f54da-b6bf-401a-b539-c768b44b51a4",
+  "ticket_stapled": true,
+  "signature_verified": true,
+  "gatekeeper_source": "Notarized Developer ID",
+  "same_application_files_as_accepted_artifact": true,
+  "installer_extraction_verified": true,
+  "application_code_updated": false,
+  "standalone_cli_version": "0.2.2 (separate release, unchanged)",
+  "archive": "Reelpack-0.2.0-arm64.zip",
+  "sha256": "ed554b1ace55b99c4633e7af305db29abcd8c73698fd3478bfa24e65a66bd3a4",
+  "size": 2979832,
+  "distribution_updated_at": "2026-11-29"
+}
